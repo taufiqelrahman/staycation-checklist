@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   addTripItem,
@@ -12,6 +12,7 @@ import {
   updateTripItem,
 } from '../lib/api'
 import { usePolling } from '../lib/hooks'
+import { splitItems } from '../lib/items'
 import { formatDate } from '../lib/format'
 import { localeOf, useT } from '../lib/i18n'
 import type { TripDetail, TripItem } from '../lib/types'
@@ -68,12 +69,22 @@ export function TripPage() {
     await run(() => renameTrip(id, v))
   }
 
-  async function onAddItem(e: FormEvent) {
-    e.preventDefault()
-    const text = newItem.trim()
-    if (!text) return
+  // One item per line, so pasting a list adds all of them in order.
+  async function onAddItem() {
+    const lines = splitItems(newItem)
+    if (lines.length === 0) return
     setNewItem('')
-    await run(() => addTripItem(id, text))
+    await run(async () => {
+      for (const text of lines) await addTripItem(id, text)
+    })
+  }
+
+  function onAddKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    // Enter adds; Shift+Enter inserts a new line.
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault()
+      onAddItem()
+    }
   }
 
   async function onSaveEdit(itemId: string) {
@@ -239,17 +250,28 @@ export function TripPage() {
           </ul>
         )}
 
-        <form className="row gap-sm mt" onSubmit={onAddItem}>
-          <input
-            className="input grow"
-            placeholder={t('trip.addPlaceholder')}
-            value={newItem}
-            onChange={(e) => setNewItem(e.target.value)}
-            maxLength={500}
-          />
-          <button className="btn" type="submit" disabled={!newItem.trim()}>
-            {t('common.add')}
-          </button>
+        <form
+          className="mt"
+          onSubmit={(e) => {
+            e.preventDefault()
+            onAddItem()
+          }}
+        >
+          <div className="row gap-sm">
+            <textarea
+              className="input grow"
+              rows={2}
+              placeholder={t('trip.addPlaceholder')}
+              value={newItem}
+              onChange={(e) => setNewItem(e.target.value)}
+              onKeyDown={onAddKeyDown}
+              maxLength={10000}
+            />
+            <button className="btn" type="submit" disabled={!newItem.trim()}>
+              {t('common.add')}
+            </button>
+          </div>
+          <p className="muted small">{t('common.addHint')}</p>
         </form>
       </section>
 

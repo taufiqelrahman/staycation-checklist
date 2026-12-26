@@ -134,6 +134,7 @@ p { margin: 0.25rem 0; }
 }
 .input:focus { outline: 2px solid #99f6e4; border-color: var(--primary); }
 .input-lg { font-size: 1.1rem; font-weight: 600; }
+textarea.input { resize: vertical; min-height: 2.6rem; line-height: 1.4; }
 
 .label { display: block; font-size: 0.8rem; color: var(--muted); margin-bottom: 0.25rem; }
 
