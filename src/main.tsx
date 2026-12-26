@@ -7,6 +7,9 @@ import { AuthProvider } from './components/AuthProvider'
 import { LanguageProvider } from './components/LanguageProvider'
 import { SetupScreen } from './components/SetupScreen'
 import { isSupabaseConfigured } from './lib/supabase'
+import { registerServiceWorker } from './lib/pwa'
+
+registerServiceWorker()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

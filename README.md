@@ -50,7 +50,7 @@ Everything runs on **free tiers**: Supabase (Postgres database + Google login) a
 | Realtime | Changes appear on other devices without refreshing. |
 | Progress | Each trip shows a progress bar (done / total). |
 | Bilingual UI | English and Bahasa Indonesia, switchable at any time. The choice is remembered. |
-| PWA | Installable, auto-updating app shell. |
+| PWA | Installable to the home screen; the app shell is cached so the app opens offline. |
 
 ## Tech stack
 
@@ -61,7 +61,7 @@ Everything runs on **free tiers**: Supabase (Postgres database + Google login) a
 | Routing | React Router 7 |
 | Database & auth | Supabase (Postgres, Row Level Security, Realtime, Google OAuth) |
 | Translations | Small built-in dictionary + React context (no extra library) |
-| PWA | vite-plugin-pwa (manifest + service worker) |
+| PWA | Web app manifest + a small hand-written service worker (`public/sw.js`) |
 | Hosting | Vercel (Hobby / free tier) |
 
 There is no custom backend server. The browser talks to Supabase directly through `supabase-js`, and Row Level Security in the database enforces who can read and write what.
@@ -96,7 +96,10 @@ Typical flow:
 
 ```
 staycation-checklist/
-├── public/                    # favicon and PWA icons
+├── public/
+│   ├── manifest.webmanifest   # PWA manifest (name, icons, colors)
+│   ├── sw.js                  # service worker (caches the app shell)
+│   └── *.png, favicon.svg     # app icons
 ├── supabase/
 │   └── schema.sql             # full database schema: tables, triggers, RLS, start_trip()
 ├── src/
@@ -114,6 +117,7 @@ staycation-checklist/
 │   │   ├── format.ts          # date and name formatting
 │   │   ├── hooks.ts           # useRealtime() and useProfiles()
 │   │   ├── i18n.ts            # translation dictionaries (en, id) + useT()
+│   │   ├── pwa.ts             # registers the service worker in production
 │   │   ├── supabase.ts        # Supabase client
 │   │   └── types.ts           # TypeScript types for table rows
 │   ├── pages/
@@ -127,7 +131,7 @@ staycation-checklist/
 ├── .env.example               # environment variable template
 ├── .nvmrc                     # pinned Node.js version (26.15.1)
 ├── vercel.json                # SPA rewrite so deep links work on Vercel
-├── vite.config.ts             # Vite + PWA configuration
+├── vite.config.ts             # Vite configuration
 └── package.json
 ```
 
@@ -318,7 +322,15 @@ Set the environment variables with `vercel env add` or in the dashboard.
 - **iPhone / iPad (Safari)**: open the site, tap **Share → Add to Home Screen**. It opens without the browser address bar.
 - **Desktop (Chrome / Edge)**: click the install icon in the address bar, or use ⋮ → **Install Staycation Checklist**.
 
-The service worker uses `registerType: 'autoUpdate'`, so new versions are picked up automatically the next time the app is opened. Data is always fetched live from Supabase and is not cached for offline use, so the app needs a connection to read or change checklists. See [Next steps](#next-steps).
+How the PWA works:
+
+- `public/manifest.webmanifest` describes the app (name, icons, colors, standalone display).
+- `public/sw.js` caches the app shell (HTML, hashed JS/CSS, icons). Page loads try the network first and fall back to the cache, so the app still opens when offline.
+- Supabase and Google requests are cross-origin and are **never** cached. Checklist data always comes from the server, so you need a connection to read or change it.
+- The service worker is registered only in production builds (`src/lib/pwa.ts`).
+- When you deploy a new version, bump `CACHE_NAME` in `public/sw.js` if you change its caching rules. Otherwise the new build is picked up on the next visit after the old cache is replaced.
+
+To verify: run `npm run build && npm run preview`, open DevTools → Application → Manifest and Service Workers.
 
 ## npm scripts
 
