@@ -310,9 +310,68 @@ textarea.input { resize: vertical; min-height: 2.6rem; line-height: 1.4; }
   padding: 0;
 }
 
+/* ---------- Mobile ---------- */
 @media (max-width: 640px) {
-  .app-header { flex-wrap: wrap; }
-  .me { flex-wrap: wrap; justify-content: flex-end; }
-  .name-input { width: 110px; }
+  /* iOS zooms into any input under 16px. Keep form fields at 16px. */
+  .input,
+  textarea.input,
+  .name-input { font-size: 16px; }
+
+  /* Header: brand on the first row, controls full width on the second. */
+  .app-header {
+    flex-wrap: wrap;
+    row-gap: 0.5rem;
+    padding: calc(0.6rem + env(safe-area-inset-top)) 0.75rem 0.6rem;
+  }
+  .me {
+    width: 100%;
+    justify-content: space-between;
+    gap: 0.4rem;
+  }
+  .me-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .name-input {
+    flex: 1;
+    min-width: 0;
+    width: auto;
+    padding: 0.45rem 0.6rem;
+  }
   .coming-soon .badge { display: none; }
+
+  /* More room for content. */
+  .container { padding: 0.75rem 0.75rem calc(2rem + env(safe-area-inset-bottom)); }
+  .stack-lg { gap: 0.75rem; }
+  .card { padding: 0.85rem; }
+  h2 { font-size: 1.05rem; }
+
+  /* Larger touch targets. */
+  .btn {
+    min-height: 2.6rem;
+    padding: 0.5rem 0.9rem;
+    touch-action: manipulation;
+  }
+  .btn-sm {
+    min-height: 2.2rem;
+    padding: 0.35rem 0.7rem;
+  }
+  .btn-ghost.btn-sm { min-width: 2.2rem; }
+  .lang-btn { padding: 0.45rem 0.7rem; }
+  .checkbox { width: 1.5rem; height: 1.5rem; }
+  .list-row { padding: 0.7rem 0; }
+
+  /* Forms: keep the field and button on one row, the button not squeezed. */
+  .row.gap-sm > .btn { flex-shrink: 0; }
+
+  /* Share link: wrap the copy button under the link if needed. */
+  .share-box .row { flex-wrap: wrap; }
+  .share-box .share-link { min-width: 0; }
+
+  /* Full-width destructive action at the bottom. */
+  .danger-zone { justify-content: stretch; }
+  .danger-zone .btn { width: 100%; }
 }
