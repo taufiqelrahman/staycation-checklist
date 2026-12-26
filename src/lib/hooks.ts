@@ -1,50 +1,26 @@
-import { useEffect, useRef, useState, useCallback } from 'react'
-import { supabase } from './supabase'
-import { listProfiles } from './api'
-import type { Profile } from './types'
+import { useEffect, useRef } from 'react'
 
 /**
- * Calls `onChange` whenever the table changes (realtime).
- * Example filter: `trip_id=eq.<uuid>`
+ * Calls `callback` every `intervalMs` while the tab is visible, and once when the
+ * tab becomes visible again. Used instead of realtime so the database can stay
+ * closed to direct access.
  */
-export function useRealtime(table: string, filter: string | undefined, onChange: () => void) {
-  const cb = useRef(onChange)
-  useEffect(() => {
-    cb.current = onChange
-  }, [onChange])
+export function usePolling(callback: () => void, intervalMs = 5000) {
+  const cb = useRef(callback)
 
   useEffect(() => {
-    const channel = supabase
-      .channel(`${table}-${filter ?? 'all'}-${crypto.randomUUID()}`)
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table, ...(filter ? { filter } : {}) },
-        () => cb.current(),
-      )
-      .subscribe()
+    cb.current = callback
+  }, [callback])
 
+  useEffect(() => {
+    const tick = () => {
+      if (document.visibilityState === 'visible') cb.current()
+    }
+    const id = window.setInterval(tick, intervalMs)
+    document.addEventListener('visibilitychange', tick)
     return () => {
-      supabase.removeChannel(channel)
+      window.clearInterval(id)
+      document.removeEventListener('visibilitychange', tick)
     }
-  }, [table, filter])
-}
-
-/** Loads all profiles so we can show who added / checked / edited items. */
-export function useProfiles() {
-  const [profiles, setProfiles] = useState<Record<string, Profile>>({})
-
-  const reload = useCallback(async () => {
-    try {
-      const list = await listProfiles()
-      setProfiles(Object.fromEntries(list.map((p) => [p.id, p])))
-    } catch {
-      // Profiles are display-only; ignore errors
-    }
-  }, [])
-
-  useEffect(() => {
-    reload()
-  }, [reload])
-
-  return { profiles, reload }
+  }, [intervalMs])
 }

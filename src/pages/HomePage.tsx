@@ -1,146 +1,133 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import {
-  createChecklist,
-  listChecklists,
-  listTripItemStatus,
-  listTrips,
-  startTrip,
-} from '../lib/api'
-import { useRealtime } from '../lib/hooks'
-import { formatDate } from '../lib/format'
-import { localeOf, useT } from '../lib/i18n'
-import type { Checklist, Trip } from '../lib/types'
-import { ErrorMsg, Loading, ProgressBar } from '../components/ui'
-
-interface Progress {
-  done: number
-  total: number
-}
+import { createChecklist, listMyChecklists } from '../lib/api'
+import { useAuth } from '../lib/auth-context'
+import { getRecent, parseChecklistCode, rememberChecklist } from '../lib/identity'
+import { useT } from '../lib/i18n'
+import type { MyChecklist } from '../lib/types'
+import { ErrorMsg, Loading } from '../components/ui'
 
 export function HomePage() {
   const navigate = useNavigate()
-  const { t, lang } = useT()
-  const [checklists, setChecklists] = useState<Checklist[] | null>(null)
-  const [trips, setTrips] = useState<Trip[] | null>(null)
-  const [progress, setProgress] = useState<Record<string, Progress>>({})
-  const [error, setError] = useState<unknown>(null)
+  const { t } = useT()
+  const { user, loading: authLoading } = useAuth()
   const [newTitle, setNewTitle] = useState('')
-  const [busyId, setBusyId] = useState<string | null>(null)
+  const [openInput, setOpenInput] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<unknown>(null)
+  const [recent] = useState(getRecent)
+  const [mine, setMine] = useState<MyChecklist[] | null>(null)
 
-  const load = useCallback(async () => {
-    try {
-      const [c, tr, items] = await Promise.all([listChecklists(), listTrips(), listTripItemStatus()])
-      const prog: Record<string, Progress> = {}
-      for (const it of items) {
-        const p = (prog[it.trip_id] ??= { done: 0, total: 0 })
-        p.total += 1
-        if (it.is_done) p.done += 1
-      }
-      setChecklists(c)
-      setTrips(tr)
-      setProgress(prog)
-      setError(null)
-    } catch (e) {
-      setError(e)
-    }
-  }, [])
-
+  // Checklists owned by the signed-in account (any device).
   useEffect(() => {
-    load()
-  }, [load])
+    if (authLoading) return
+    if (!user) {
+      setMine(null)
+      return
+    }
+    listMyChecklists()
+      .then(setMine)
+      .catch((e) => setError(e))
+  }, [user, authLoading])
 
-  useRealtime('checklists', undefined, load)
-  useRealtime('trips', undefined, load)
-  useRealtime('trip_items', undefined, load)
-
-  async function onCreateChecklist(e: FormEvent) {
+  async function onCreate(e: FormEvent) {
     e.preventDefault()
     const title = newTitle.trim()
     if (!title) return
+    setBusy(true)
+    setError(null)
     try {
-      const created = await createChecklist(title)
-      setNewTitle('')
-      navigate(`/templates/${created.id}`)
+      const code = await createChecklist(title)
+      rememberChecklist(code, title)
+      navigate(`/c/${code}`)
     } catch (err) {
       setError(err)
+      setBusy(false)
     }
   }
 
-  async function onStart(c: Checklist) {
-    setBusyId(c.id)
-    try {
-      const title = `${c.title} · ${formatDate(new Date().toISOString(), localeOf(lang))}`
-      const tripId = await startTrip(c.id, title)
-      navigate(`/trips/${tripId}`)
-    } catch (err) {
-      setError(err)
-      setBusyId(null)
+  function onOpen(e: FormEvent) {
+    e.preventDefault()
+    setError(null)
+    const code = parseChecklistCode(openInput)
+    if (!code) {
+      setError(new Error(t('home.invalidCode')))
+      return
     }
+    navigate(`/c/${code}`)
   }
 
   return (
     <div className="stack-lg">
       <section className="card">
-        <h2>{t('home.startTitle')}</h2>
-        <p className="muted small">{t('home.startHint')}</p>
+        <p className="muted small">{t('home.intro')}</p>
+      </section>
 
-        {checklists === null ? (
-          <Loading />
-        ) : checklists.length === 0 ? (
-          <p className="muted">{t('home.noTemplates')}</p>
-        ) : (
-          <ul className="list">
-            {checklists.map((c) => (
-              <li key={c.id} className="list-row">
-                <span className="grow strong">{c.title}</span>
-                <Link className="btn btn-ghost btn-sm" to={`/templates/${c.id}`}>
-                  {t('home.edit')}
-                </Link>
-                <button
-                  className="btn btn-primary btn-sm"
-                  onClick={() => onStart(c)}
-                  disabled={busyId === c.id}
-                >
-                  {busyId === c.id ? t('home.creating') : t('home.start')}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-
-        <form className="row gap-sm mt" onSubmit={onCreateChecklist}>
+      <section className="card">
+        <h2>{t('home.createTitle')}</h2>
+        <form className="row gap-sm" onSubmit={onCreate}>
           <input
             className="input grow"
-            placeholder={t('home.newTemplatePlaceholder')}
+            placeholder={t('home.createPlaceholder')}
             value={newTitle}
             onChange={(e) => setNewTitle(e.target.value)}
+            maxLength={200}
           />
-          <button className="btn" type="submit" disabled={!newTitle.trim()}>
-            {t('home.createTemplate')}
+          <button className="btn btn-primary" type="submit" disabled={!newTitle.trim() || busy}>
+            {busy ? t('home.creating') : t('home.create')}
           </button>
         </form>
       </section>
 
       <section className="card">
-        <h2>{t('home.tripsTitle')}</h2>
-        {trips === null ? (
-          <Loading />
-        ) : trips.length === 0 ? (
-          <p className="muted">{t('home.noTrips')}</p>
+        <h2>{t('home.openTitle')}</h2>
+        <form className="row gap-sm" onSubmit={onOpen}>
+          <input
+            className="input grow"
+            placeholder={t('home.openPlaceholder')}
+            value={openInput}
+            onChange={(e) => setOpenInput(e.target.value)}
+          />
+          <button className="btn" type="submit" disabled={!openInput.trim()}>
+            {t('home.open')}
+          </button>
+        </form>
+      </section>
+
+      {user && (
+        <section className="card">
+          <h2>{t('home.mineTitle')}</h2>
+          {mine === null ? (
+            <Loading />
+          ) : mine.length === 0 ? (
+            <p className="muted">{t('home.noMine')}</p>
+          ) : (
+            <ul className="list">
+              {mine.map((c) => (
+                <li key={c.share_code} className="list-row">
+                  <Link to={`/c/${c.share_code}`} className="strong trip-link grow">
+                    {c.title}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
+      <section className="card">
+        <h2>{t('home.recentTitle')}</h2>
+        {recent.length === 0 ? (
+          <p className="muted">{t('home.noRecent')}</p>
         ) : (
           <ul className="list">
-            {trips.map((tr) => {
-              const p = progress[tr.id] ?? { done: 0, total: 0 }
-              return (
-                <li key={tr.id} className="list-row list-row-stack">
-                  <Link to={`/trips/${tr.id}`} className="strong trip-link">
-                    {tr.title}
-                  </Link>
-                  <ProgressBar done={p.done} total={p.total} />
-                </li>
-              )
-            })}
+            {recent.map((r) => (
+              <li key={r.code} className="list-row">
+                <Link to={`/c/${r.code}`} className="strong trip-link grow">
+                  {r.title}
+                </Link>
+              </li>
+            ))}
           </ul>
         )}
       </section>

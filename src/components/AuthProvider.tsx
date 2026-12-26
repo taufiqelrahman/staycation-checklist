@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
-import { AuthContext, type AuthState } from '../lib/auth'
+import { AuthContext, googleName, type AuthState } from '../lib/auth-context'
+import { getStoredName, setAuthorName } from '../lib/identity'
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null)
@@ -17,6 +18,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     })
     return () => sub.subscription.unsubscribe()
   }, [])
+
+  // On sign-in, use the Google name for check-ins unless the user already set one.
+  useEffect(() => {
+    const name = googleName(session?.user ?? null)
+    if (session?.user && name && !getStoredName()) setAuthorName(name)
+  }, [session])
 
   const signInWithGoogle = useCallback(async () => {
     const { error } = await supabase.auth.signInWithOAuth({

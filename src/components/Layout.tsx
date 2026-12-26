@@ -1,17 +1,39 @@
+import { useState, type ChangeEvent } from 'react'
 import { Link, Outlet } from 'react-router-dom'
-import { useAuth } from '../lib/auth'
-import { useProfiles } from '../lib/hooks'
-import { firstName, profileLabel } from '../lib/format'
+import { useAuth, googleName } from '../lib/auth-context'
+import { getStoredName, setAuthorName } from '../lib/identity'
 import { useT } from '../lib/i18n'
-import { Avatar } from './ui'
+import { ErrorMsg } from './ui'
 import { LanguageSwitcher } from './LanguageSwitcher'
 
 export function Layout() {
-  const { user, signOut } = useAuth()
-  const { profiles } = useProfiles()
   const { t } = useT()
-  const me = user ? profiles[user.id] : undefined
-  const name = profileLabel(me) ?? t('common.member')
+  const { user, loading, signInWithGoogle, signOut } = useAuth()
+  const [name, setName] = useState(getStoredName)
+  const [authError, setAuthError] = useState<unknown>(null)
+
+  function onNameChange(e: ChangeEvent<HTMLInputElement>) {
+    setName(e.target.value)
+    setAuthorName(e.target.value)
+  }
+
+  async function onSignIn() {
+    setAuthError(null)
+    try {
+      await signInWithGoogle()
+    } catch (e) {
+      setAuthError(e)
+    }
+  }
+
+  async function onSignOut() {
+    setAuthError(null)
+    try {
+      await signOut()
+    } catch (e) {
+      setAuthError(e)
+    }
+  }
 
   return (
     <div className="app">
@@ -21,13 +43,36 @@ export function Layout() {
         </Link>
         <div className="me">
           <LanguageSwitcher />
-          <Avatar profile={me} name={name} />
-          <span className="me-name">{firstName(name)}</span>
-          <button className="btn btn-ghost btn-sm" onClick={() => signOut()}>
-            {t('common.signOut')}
-          </button>
+          <input
+            className="input name-input"
+            value={name}
+            onChange={onNameChange}
+            placeholder={t('header.yourNamePlaceholder')}
+            aria-label={t('header.yourName')}
+            maxLength={40}
+          />
+          {!loading &&
+            (user ? (
+              <>
+                <span className="me-name" title={googleName(user) ?? ''}>
+                  {googleName(user)}
+                </span>
+                <button className="btn btn-sm" onClick={onSignOut}>
+                  {t('auth.signOut')}
+                </button>
+              </>
+            ) : (
+              <button className="btn btn-sm" onClick={onSignIn}>
+                {t('google.signIn')}
+              </button>
+            ))}
         </div>
       </header>
+      {authError ? (
+        <div className="container">
+          <ErrorMsg error={authError} />
+        </div>
+      ) : null}
       <main className="container">
         <Outlet />
       </main>

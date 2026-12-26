@@ -1,116 +1,90 @@
 import { supabase } from './supabase'
-import type { Checklist, ChecklistItem, Profile, Trip, TripItem } from './types'
+import { getAuthorName } from './identity'
+import type { ChecklistDetail, MyChecklist, TripDetail } from './types'
 
-function check<T>(res: { data: T | null; error: { message: string } | null }): T {
-  if (res.error) throw new Error(res.error.message)
-  return res.data as T
+/**
+ * All data access goes through Postgres functions (see supabase/schema.sql).
+ * Tables are not readable directly by the anon key.
+ */
+async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
+  const { data, error } = await supabase.rpc(name, args)
+  if (error) throw new Error(error.message)
+  return data as T
 }
 
-// ---------- Profiles ----------
+const author = () => getAuthorName()
 
-export async function listProfiles(): Promise<Profile[]> {
-  return check(await supabase.from('profiles').select('*'))
+// ---------- Checklists ----------
+
+/** Returns the new checklist's share_code. */
+export function createChecklist(title: string): Promise<string> {
+  return rpc<string>('create_checklist', { p_title: title, p_author: author() })
 }
 
-// ---------- Templates (checklists) ----------
-
-export async function listChecklists(): Promise<Checklist[]> {
-  return check(await supabase.from('checklists').select('*').order('title'))
+/** Checklists created while signed in with Google. Empty for guests. */
+export function listMyChecklists(): Promise<MyChecklist[]> {
+  return rpc<MyChecklist[]>('list_my_checklists', {})
 }
 
-export async function getChecklist(id: string): Promise<Checklist> {
-  return check(await supabase.from('checklists').select('*').eq('id', id).single())
+export function getChecklist(code: string): Promise<ChecklistDetail> {
+  return rpc<ChecklistDetail>('get_checklist', { p_code: code })
 }
 
-export async function createChecklist(title: string): Promise<Checklist> {
-  return check(await supabase.from('checklists').insert({ title }).select().single())
+export function renameChecklist(code: string, title: string): Promise<void> {
+  return rpc<void>('rename_checklist', { p_code: code, p_title: title, p_author: author() })
 }
 
-export async function updateChecklistTitle(id: string, title: string): Promise<void> {
-  check(await supabase.from('checklists').update({ title }).eq('id', id))
+export function deleteChecklist(code: string): Promise<void> {
+  return rpc<void>('delete_checklist', { p_code: code })
 }
 
-export async function deleteChecklist(id: string): Promise<void> {
-  check(await supabase.from('checklists').delete().eq('id', id))
+export function addChecklistItem(code: string, text: string): Promise<void> {
+  return rpc<void>('add_checklist_item', { p_code: code, p_text: text, p_author: author() })
 }
 
-export async function listChecklistItems(checklistId: string): Promise<ChecklistItem[]> {
-  return check(
-    await supabase
-      .from('checklist_items')
-      .select('*')
-      .eq('checklist_id', checklistId)
-      .order('created_at'),
-  )
+export function updateChecklistItem(itemId: string, text: string): Promise<void> {
+  return rpc<void>('update_checklist_item', { p_item_id: itemId, p_text: text, p_author: author() })
 }
 
-export async function addChecklistItem(checklistId: string, text: string): Promise<void> {
-  check(await supabase.from('checklist_items').insert({ checklist_id: checklistId, text }))
-}
-
-export async function updateChecklistItemText(id: string, text: string): Promise<void> {
-  check(await supabase.from('checklist_items').update({ text }).eq('id', id))
-}
-
-export async function deleteChecklistItem(id: string): Promise<void> {
-  check(await supabase.from('checklist_items').delete().eq('id', id))
+export function deleteChecklistItem(itemId: string): Promise<void> {
+  return rpc<void>('delete_checklist_item', { p_item_id: itemId })
 }
 
 // ---------- Trips ----------
 
-export async function listTrips(): Promise<Trip[]> {
-  return check(await supabase.from('trips').select('*').order('created_at', { ascending: false }))
+/** Starts a trip from a checklist. Returns the new trip's id. */
+export function startTrip(code: string, title: string): Promise<string> {
+  return rpc<string>('start_trip', { p_code: code, p_title: title, p_author: author() })
 }
 
-export async function getTrip(id: string): Promise<Trip> {
-  return check(await supabase.from('trips').select('*').eq('id', id).single())
+export function getTrip(tripId: string): Promise<TripDetail> {
+  return rpc<TripDetail>('get_trip', { p_trip_id: tripId })
 }
 
-/** Start a trip from a template: copies all of its items into a new trip. */
-export async function startTrip(checklistId: string, title: string): Promise<string> {
-  return check(
-    await supabase.rpc('start_trip', { p_checklist_id: checklistId, p_title: title }),
-  ) as string
+export function renameTrip(tripId: string, title: string): Promise<void> {
+  return rpc<void>('rename_trip', { p_trip_id: tripId, p_title: title, p_author: author() })
 }
 
-export async function updateTripTitle(id: string, title: string): Promise<void> {
-  check(await supabase.from('trips').update({ title }).eq('id', id))
+export function deleteTrip(tripId: string): Promise<void> {
+  return rpc<void>('delete_trip', { p_trip_id: tripId })
 }
 
-export async function deleteTrip(id: string): Promise<void> {
-  check(await supabase.from('trips').delete().eq('id', id))
+export function addTripItem(tripId: string, text: string): Promise<void> {
+  return rpc<void>('add_trip_item', { p_trip_id: tripId, p_text: text, p_author: author() })
 }
 
-/** Lightweight check status of all trip items, used to compute progress on the home list. */
-export async function listTripItemStatus(): Promise<Pick<TripItem, 'trip_id' | 'is_done'>[]> {
-  return check(await supabase.from('trip_items').select('trip_id, is_done'))
+export function updateTripItem(itemId: string, text: string): Promise<void> {
+  return rpc<void>('update_trip_item', { p_item_id: itemId, p_text: text, p_author: author() })
 }
 
-export async function listTripItems(tripId: string): Promise<TripItem[]> {
-  return check(
-    await supabase.from('trip_items').select('*').eq('trip_id', tripId).order('created_at'),
-  )
+export function setTripItemDone(itemId: string, isDone: boolean): Promise<void> {
+  return rpc<void>('set_trip_item_done', { p_item_id: itemId, p_done: isDone, p_author: author() })
 }
 
-export async function addTripItem(tripId: string, text: string): Promise<void> {
-  check(await supabase.from('trip_items').insert({ trip_id: tripId, text }))
+export function deleteTripItem(itemId: string): Promise<void> {
+  return rpc<void>('delete_trip_item', { p_item_id: itemId })
 }
 
-export async function updateTripItemText(id: string, text: string): Promise<void> {
-  check(await supabase.from('trip_items').update({ text }).eq('id', id))
-}
-
-export async function setTripItemDone(id: string, isDone: boolean): Promise<void> {
-  check(await supabase.from('trip_items').update({ is_done: isDone }).eq('id', id))
-}
-
-export async function deleteTripItem(id: string): Promise<void> {
-  check(await supabase.from('trip_items').delete().eq('id', id))
-}
-
-/** Clear all checks in one trip so it can be used again. */
-export async function resetTripChecks(tripId: string): Promise<void> {
-  check(
-    await supabase.from('trip_items').update({ is_done: false }).eq('trip_id', tripId).eq('is_done', true),
-  )
+export function resetTrip(tripId: string): Promise<void> {
+  return rpc<void>('reset_trip', { p_trip_id: tripId })
 }

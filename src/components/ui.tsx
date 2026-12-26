@@ -1,5 +1,4 @@
-import type { Profile } from '../lib/types'
-import { firstName, formatDateTime, profileLabel } from '../lib/format'
+import { formatDateTime } from '../lib/format'
 import { localeOf, useT, type TKey } from '../lib/i18n'
 
 export function Loading({ text }: { text?: string }) {
@@ -13,30 +12,12 @@ export function ErrorMsg({ error }: { error: unknown }) {
   return <p className="error">{msg}</p>
 }
 
-export function Avatar({ profile, name }: { profile?: Profile | null; name: string }) {
-  if (profile?.avatar_url) {
-    return <img className="avatar" src={profile.avatar_url} alt={name} referrerPolicy="no-referrer" />
-  }
-  return <span className="avatar avatar-initial">{name.charAt(0).toUpperCase()}</span>
-}
-
-/** Small line such as: "Added by Budi · Dec 26, 2026, 10:30 PM" */
-export function Byline({
-  verb,
-  userId,
-  at,
-  profiles,
-}: {
-  verb: TKey
-  userId: string | null
-  at: string
-  profiles: Record<string, Profile>
-}) {
+/** Small attribution line such as: "Added by Budi · Dec 26, 2026, 10:30 PM" */
+export function Byline({ verb, name, at }: { verb: TKey; name: string | null; at: string }) {
   const { t, lang } = useT()
-  const name = (userId && profileLabel(profiles[userId])) || t('common.someone')
   return (
     <span className="byline">
-      {t(verb)} {firstName(name)} · {formatDateTime(at, localeOf(lang))}
+      {t(verb)} {name || t('common.guest')} · {formatDateTime(at, localeOf(lang))}
     </span>
   )
 }

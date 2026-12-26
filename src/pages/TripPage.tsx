@@ -1,47 +1,42 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   addTripItem,
   deleteTrip,
   deleteTripItem,
-  getChecklist,
   getTrip,
-  listTripItems,
-  resetTripChecks,
+  renameTrip,
+  resetTrip,
   setTripItemDone,
   startTrip,
-  updateTripItemText,
-  updateTripTitle,
+  updateTripItem,
 } from '../lib/api'
-import { useProfiles, useRealtime } from '../lib/hooks'
+import { usePolling } from '../lib/hooks'
 import { formatDate } from '../lib/format'
 import { localeOf, useT } from '../lib/i18n'
-import type { Trip, TripItem } from '../lib/types'
+import type { TripDetail, TripItem } from '../lib/types'
 import { Byline, ErrorMsg, Loading, ProgressBar } from '../components/ui'
 
 export function TripPage() {
   const { id = '' } = useParams()
   const navigate = useNavigate()
   const { t, lang } = useT()
-  const { profiles } = useProfiles()
 
-  const [trip, setTrip] = useState<Trip | null>(null)
-  const [items, setItems] = useState<TripItem[] | null>(null)
-  const [templateId, setTemplateId] = useState<string | null>(null)
+  const [data, setData] = useState<TripDetail | null>(null)
+  const [error, setError] = useState<unknown>(null)
   const [title, setTitle] = useState('')
+  const titleFocused = useRef(false)
   const [newItem, setNewItem] = useState('')
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editText, setEditText] = useState('')
-  const [error, setError] = useState<unknown>(null)
+  const [busy, setBusy] = useState(false)
 
   const load = useCallback(async () => {
     try {
-      const tr = await getTrip(id)
-      const list = await listTripItems(id)
-      setTrip(tr)
-      setTitle(tr.title)
-      setItems(list)
+      const d = await getTrip(id)
+      setData(d)
       setError(null)
+      if (!titleFocused.current) setTitle(d.trip.title)
     } catch (e) {
       setError(e)
     }
@@ -51,24 +46,12 @@ export function TripPage() {
     load()
   }, [load])
 
-  // Check whether the source template still exists (needed for "Start again from template")
-  useEffect(() => {
-    if (!trip?.checklist_id) {
-      setTemplateId(null)
-      return
-    }
-    getChecklist(trip.checklist_id)
-      .then((c) => setTemplateId(c.id))
-      .catch(() => setTemplateId(null))
-  }, [trip?.checklist_id])
-
-  useRealtime('trip_items', `trip_id=eq.${id}`, load)
-  useRealtime('trips', `id=eq.${id}`, load)
+  usePolling(load, 5000)
 
   const { done, total } = useMemo(() => {
-    const list = items ?? []
+    const list: TripItem[] = data?.items ?? []
     return { done: list.filter((i) => i.is_done).length, total: list.length }
-  }, [items])
+  }, [data])
 
   async function run(action: () => Promise<unknown>) {
     try {
@@ -81,12 +64,8 @@ export function TripPage() {
 
   async function onRename() {
     const v = title.trim()
-    if (!trip || !v || v === trip.title) return
-    await run(() => updateTripTitle(id, v))
-  }
-
-  async function onToggle(item: TripItem) {
-    await run(() => setTripItemDone(item.id, !item.is_done))
+    if (!data || !v || v === data.trip.title) return
+    await run(() => renameTrip(id, v))
   }
 
   async function onAddItem(e: FormEvent) {
@@ -101,84 +80,105 @@ export function TripPage() {
     const text = editText.trim()
     setEditingId(null)
     if (!text) return
-    await run(() => updateTripItemText(itemId, text))
-  }
-
-  async function onDeleteItem(itemId: string) {
-    await run(() => deleteTripItem(itemId))
+    await run(() => updateTripItem(itemId, text))
   }
 
   async function onReset() {
     if (!window.confirm(t('trip.confirmClear'))) return
-    await run(() => resetTripChecks(id))
+    await run(() => resetTrip(id))
   }
 
-  async function onRestartFromTemplate() {
-    if (!templateId) return
+  async function onStartAgain() {
+    if (!data?.trip.checklist_code) return
+    setBusy(true)
     try {
-      const base = trip?.title ?? t('trip.defaultTitle')
-      const newId = await startTrip(templateId, `${base} · ${formatDate(new Date().toISOString(), localeOf(lang))}`)
-      navigate(`/trips/${newId}`)
+      const base = data.trip.title || t('trip.defaultTitle')
+      const name = `${base} · ${formatDate(new Date().toISOString(), localeOf(lang))}`
+      const newId = await startTrip(data.trip.checklist_code, name)
+      navigate(`/t/${newId}`)
     } catch (e) {
       setError(e)
+      setBusy(false)
     }
   }
 
   async function onDeleteTrip() {
     if (!window.confirm(t('trip.confirmDelete'))) return
+    const back = data?.trip.checklist_code
     try {
       await deleteTrip(id)
-      navigate('/')
+      navigate(back ? `/c/${back}` : '/')
     } catch (e) {
       setError(e)
     }
   }
 
-  if (!trip && !error) return <Loading />
+  if (!data) {
+    return error ? (
+      <div className="stack-lg">
+        <Link to="/" className="btn btn-ghost btn-sm">
+          {t('common.goHome')}
+        </Link>
+        <ErrorMsg error={error} />
+      </div>
+    ) : (
+      <Loading />
+    )
+  }
+
+  const { trip, items } = data
+  const code = trip.checklist_code
 
   return (
     <div className="stack-lg">
       <div className="row gap-sm">
-        <Link to="/" className="btn btn-ghost btn-sm">
-          {t('common.back')}
-        </Link>
+        {code ? (
+          <Link to={`/c/${code}`} className="btn btn-ghost btn-sm">
+            {t('trip.backToChecklist')}
+          </Link>
+        ) : (
+          <Link to="/" className="btn btn-ghost btn-sm">
+            {t('common.goHome')}
+          </Link>
+        )}
       </div>
 
-      {trip && (
-        <section className="card">
-          <label className="label" htmlFor="trip-title">
-            {t('trip.name')}
-          </label>
-          <input
-            id="trip-title"
-            className="input input-lg"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            onBlur={onRename}
-            onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-          />
-          <p className="muted small">
-            <Byline verb="common.createdBy" userId={trip.created_by} at={trip.created_at} profiles={profiles} />
-          </p>
-          <ProgressBar done={done} total={total} />
-          <div className="row gap-sm wrap mt">
-            <button className="btn" onClick={onReset} disabled={done === 0}>
-              {t('trip.clearChecks')}
+      <section className="card">
+        <label className="label" htmlFor="trip-title">
+          {t('trip.name')}
+        </label>
+        <input
+          id="trip-title"
+          className="input input-lg"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          onFocus={() => (titleFocused.current = true)}
+          onBlur={() => {
+            titleFocused.current = false
+            onRename()
+          }}
+          onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+          maxLength={200}
+        />
+        <p className="muted small">
+          <Byline verb="common.createdBy" name={trip.created_by_name} at={trip.created_at} />
+        </p>
+        <ProgressBar done={done} total={total} />
+        <div className="row gap-sm wrap mt">
+          <button className="btn" onClick={onReset} disabled={done === 0}>
+            {t('trip.clearChecks')}
+          </button>
+          {code && (
+            <button className="btn btn-primary" onClick={onStartAgain} disabled={busy}>
+              {t('trip.startAgain')}
             </button>
-            {templateId && (
-              <button className="btn btn-primary" onClick={onRestartFromTemplate}>
-                {t('trip.startAgain')}
-              </button>
-            )}
-          </div>
-        </section>
-      )}
+          )}
+        </div>
+      </section>
 
       <section className="card">
         <h2>{t('trip.checklist')}</h2>
-        {items === null ? (
-          <Loading />
-        ) : items.length === 0 ? (
+        {items.length === 0 ? (
           <p className="muted">{t('trip.noItems')}</p>
         ) : (
           <ul className="list">
@@ -189,7 +189,7 @@ export function TripPage() {
                     type="checkbox"
                     className="checkbox"
                     checked={it.is_done}
-                    onChange={() => onToggle(it)}
+                    onChange={() => run(() => setTripItemDone(it.id, !it.is_done))}
                     aria-label={it.text}
                   />
                   {editingId === it.id ? (
@@ -218,7 +218,7 @@ export function TripPage() {
                   )}
                   <button
                     className="btn btn-ghost btn-sm"
-                    onClick={() => onDeleteItem(it.id)}
+                    onClick={() => run(() => deleteTripItem(it.id))}
                     aria-label={t('common.deleteItem')}
                   >
                     ✕
@@ -226,12 +226,12 @@ export function TripPage() {
                 </div>
                 <div className="byline-stack">
                   {it.is_done && it.done_at ? (
-                    <Byline verb="common.checkedBy" userId={it.done_by} at={it.done_at} profiles={profiles} />
+                    <Byline verb="common.checkedBy" name={it.done_by_name} at={it.done_at} />
                   ) : (
-                    <Byline verb="common.addedBy" userId={it.created_by} at={it.created_at} profiles={profiles} />
+                    <Byline verb="common.addedBy" name={it.created_by_name} at={it.created_at} />
                   )}
-                  {it.updated_by && it.updated_at > it.created_at && !it.is_done && (
-                    <Byline verb="common.editedBy" userId={it.updated_by} at={it.updated_at} profiles={profiles} />
+                  {it.updated_at > it.created_at && !it.is_done && (
+                    <Byline verb="common.editedBy" name={it.updated_by_name} at={it.updated_at} />
                   )}
                 </div>
               </li>
@@ -245,6 +245,7 @@ export function TripPage() {
             placeholder={t('trip.addPlaceholder')}
             value={newItem}
             onChange={(e) => setNewItem(e.target.value)}
+            maxLength={500}
           />
           <button className="btn" type="submit" disabled={!newItem.trim()}>
             {t('common.add')}
