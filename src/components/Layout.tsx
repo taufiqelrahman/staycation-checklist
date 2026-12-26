@@ -43,29 +43,33 @@ export function Layout() {
         </Link>
         <div className="me">
           <LanguageSwitcher />
-          <input
-            className="input name-input"
-            value={name}
-            onChange={onNameChange}
-            placeholder={t('header.yourNamePlaceholder')}
-            aria-label={t('header.yourName')}
-            maxLength={40}
-          />
-          {!loading &&
-            (user ? (
-              <>
-                <span className="me-name" title={googleName(user) ?? ''}>
-                  {googleName(user)}
-                </span>
-                <button className="btn btn-sm" onClick={onSignOut}>
-                  {t('auth.signOut')}
-                </button>
-              </>
-            ) : (
-              <button className="btn btn-sm" onClick={onSignIn}>
-                {t('google.signIn')}
+          {/* Signed in: the Google name is used, so the name box is hidden. */}
+          {!loading && user ? (
+            <>
+              <span className="me-name" title={googleName(user) ?? ''}>
+                {googleName(user)}
+              </span>
+              <button className="btn btn-sm" onClick={onSignOut}>
+                {t('auth.signOut')}
               </button>
-            ))}
+            </>
+          ) : (
+            <>
+              {!loading && (
+                <button className="btn btn-sm" onClick={onSignIn}>
+                  {t('google.signIn')}
+                </button>
+              )}
+              <input
+                className="input name-input"
+                value={name}
+                onChange={onNameChange}
+                placeholder={t('header.yourNamePlaceholder')}
+                aria-label={t('header.yourName')}
+                maxLength={40}
+              />
+            </>
+          )}
         </div>
       </header>
       {authError ? (

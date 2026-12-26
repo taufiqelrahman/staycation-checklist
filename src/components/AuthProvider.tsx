@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
 import { AuthContext, googleName, type AuthState } from '../lib/auth-context'
-import { getStoredName, setAuthorName } from '../lib/identity'
+import { setAuthorName } from '../lib/identity'
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null)
@@ -19,11 +19,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => sub.subscription.unsubscribe()
   }, [])
 
-  // On sign-in, use the Google name for check-ins unless the user already set one.
+  // When signed in, attribution uses the Google name (overrides any guest name).
+  const userId = session?.user?.id
   useEffect(() => {
     const name = googleName(session?.user ?? null)
-    if (session?.user && name && !getStoredName()) setAuthorName(name)
-  }, [session])
+    if (userId && name) setAuthorName(name)
+  }, [userId, session])
 
   const signInWithGoogle = useCallback(async () => {
     const { error } = await supabase.auth.signInWithOAuth({
@@ -36,6 +37,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     const { error } = await supabase.auth.signOut()
     if (error) throw error
+    // Clear the name that came from Google, so this device is a plain guest again.
+    setAuthorName('')
   }, [])
 
   const value = useMemo<AuthState>(
